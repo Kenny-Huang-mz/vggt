@@ -1,7 +1,6 @@
 import os
 import glob
 import argparse
-import random
 import numpy as np
 import torch
 
@@ -22,7 +21,7 @@ def list_images(image_folder: str):
     return sorted(image_names)
 
 
-def reorder_images(image_names, refer=None, shuffle_seed=None):
+def reorder_images(image_names, refer=None):
     if len(image_names) <= 1:
         return image_names
 
@@ -36,11 +35,25 @@ def reorder_images(image_names, refer=None, shuffle_seed=None):
     refer_image = image_names[refer_idx]
     remaining_images = image_names[:refer_idx] + image_names[refer_idx + 1 :]
 
-    if shuffle_seed is not None:
-        rng = random.Random(shuffle_seed)
-        rng.shuffle(remaining_images)
-
     return [refer_image] + remaining_images
+
+
+def select_image_range(image_names, begin=None, end=None):
+    if begin is None and end is None:
+        return image_names
+
+    if begin is None or end is None:
+        raise ValueError("--begin 和 --end 需要同时指定")
+    if begin < 1:
+        raise ValueError("--begin 必须 >= 1")
+    if end < begin:
+        raise ValueError("--end 必须 >= --begin")
+    if end > len(image_names):
+        raise ValueError(f"--end 超出范围: {end}, 当前共有 {len(image_names)} 张图")
+
+    selected = image_names[begin - 1 : end]
+    print(f"选择从第 {begin} 到第 {end} 帧, 共 {end - begin + 1} 张")
+    return selected
 
 
 def main():
@@ -48,13 +61,9 @@ def main():
     parser.add_argument("--image_folder", type=str, required=True, help="图片文件夹")
     parser.add_argument("--out_path", type=str, required=True, help="保存结果的 npz 路径")
     parser.add_argument("--max_images", type=int, default=None, help="只取前 N 张图，默认全部")
+    parser.add_argument("--begin", type=int, default=None, help="指定从第几帧开始选取，从 1 开始")
+    parser.add_argument("--end", type=int, default=None, help="指定到第几帧结束选取，从 1 开始")
     parser.add_argument("--refer", type=int, default=None, help="参考帧编号，从 1 开始；默认使用排序后的第一帧")
-    parser.add_argument(
-        "--shuffle_seed",
-        type=int,
-        default=None,
-        help="固定参考帧不变，只打乱其余帧的顺序；传入随机种子启用",
-    )
     args = parser.parse_args()
 
     if not os.path.exists(CKPT_PATH):
@@ -69,19 +78,18 @@ def main():
     image_names = list_images(args.image_folder)
     if args.max_images is not None:
         image_names = image_names[:args.max_images]
+    image_names = select_image_range(image_names, begin=args.begin, end=args.end)
 
     if len(image_names) == 0:
         raise ValueError(f"在 {args.image_folder} 下没有找到图片")
 
-    image_names = reorder_images(image_names, refer=args.refer, shuffle_seed=args.shuffle_seed)
+    image_names = reorder_images(image_names, refer=args.refer)
 
     print(f"Using device: {device}")
     print(f"Found {len(image_names)} images")
     refer_frame_num = args.refer if args.refer is not None else 1
     print(f"Reference frame number: {refer_frame_num}")
     print(f"Reference frame file: {os.path.basename(image_names[0])}")
-    if args.shuffle_seed is not None:
-        print(f"Shuffling non-reference frames with seed: {args.shuffle_seed}")
     print(f"Loading model from local checkpoint: {CKPT_PATH}")
 
     model = VGGT()
